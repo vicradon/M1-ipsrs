@@ -1,25 +1,7 @@
 clear; close all; clc;
 
-folder = "./seeds/";
-files = dir(fullfile(folder, "*.jpg"));
-ids   = zeros(numel(files), 1);
-pred  = zeros(numel(files), 1); % a zero array with the predicted count
-gt = readtable(fullfile(folder, "seeds.xlsx"), "VariableNamingRule", "preserve");
-gt.Properties.VariableNames = ["image", "truth"];
-
-for k = 1:numel(files)
-    [~, name] = fileparts(files(k).name);
-    ids(k)  = str2double(name);
-    I       = imread(fullfile(folder, files(k).name));
-    pred(k) = countSeeds(I);
-    fprintf("%s: %d\n", files(k).name, pred(k));
-end
-
-results = sortrows(table(ids, pred, 'VariableNames', ["image", "predicted"]), "image");
-disp(results);
-
 % results = evaluateDataset(folder, 10);   % every 10th image, with overlays and error
-% evaluateImage(folder, "17.jpg");         % one image, no true count
+evaluateImage("./", "60.jpg");         % one image, no true count
 
 function results = evaluateDataset(folder, step)
     files = dir(fullfile(folder, "*.jpg"));
