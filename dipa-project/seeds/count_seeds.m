@@ -1,7 +1,7 @@
 clear; close all; clc;
 
 % results = evaluateDataset(folder, 10);   % every 10th image, with overlays and error
-evaluateImage("./", "60.jpg");         % one image, no true count
+evaluateImage("./", "54.jpg");         % one image, no true count
 
 function results = evaluateDataset(folder, step)
     files = dir(fullfile(folder, "*.jpg"));
