@@ -18,7 +18,61 @@ end
 results = sortrows(table(ids, pred, 'VariableNames', ["image", "predicted"]), "image");
 disp(results);
 
-function total = countSeeds(I)
+% results = evaluateDataset(folder, 10);   % every 10th image, with overlays and error
+% evaluateImage(folder, "17.jpg");         % one image, no true count
+
+function results = evaluateDataset(folder, step)
+    files = dir(fullfile(folder, "*.jpg"));
+    [~, names] = fileparts(string({files.name}));
+    [ids, order] = sort(str2double(names(:)));
+    files = files(order);
+    % we keep every step-th image
+    files = files(1:step:end);
+    ids   = ids(1:step:end);
+    gt = readtable(fullfile(folder, "seeds.xlsx"), "VariableNamingRule", "preserve");
+    gt.Properties.VariableNames = ["image", "truth"];
+    pred  = zeros(numel(files), 1);   % predicted counts
+    truth = nan(numel(files), 1);     % true counts
+    figure("WindowState", "maximized");
+    tiledlayout("flow", "TileSpacing", "compact", "Padding", "compact");
+    for k = 1:numel(files)
+        I = imread(fullfile(folder, files(k).name));
+        [pred(k), hullMask, notchMask] = countSeeds(I);
+        row = find(gt.image == ids(k), 1);
+        if ~isempty(row)
+            truth(k) = gt.truth(row);
+        end
+        % green = hull, red = counted notch
+        L = uint8(hullMask) + uint8(notchMask);
+        nexttile;
+        imshow(labeloverlay(I, L, "Colormap", [0 1 0; 1 0 0], "Transparency", 0.6));
+        if pred(k) == truth(k)
+            c = [0 0.5 0];
+        else
+            c = [0.8 0 0];
+        end
+        title(sprintf("#%d: pred %d, true %d", ids(k), pred(k), truth(k)), "Color", c);
+    end
+    results = table(ids, truth, pred, pred - truth, ...
+        'VariableNames', ["image", "truth", "predicted", "error"]);
+    fprintf("Exact: %d/%d, MAE: %.2f\n", sum(pred == truth), numel(pred), ...
+        mean(abs(pred - truth), "omitnan"));
+end
+
+function pred = evaluateImage(folder, filename)
+    I = imread(fullfile(folder, filename));
+    [pred, hullMask, notchMask] = countSeeds(I);
+
+    % green = hull, red = counted notch
+    L = uint8(hullMask) + uint8(notchMask);
+    figure;
+    imshow(labeloverlay(I, L, "Colormap", [0 1 0; 1 0 0], "Transparency", 0.6));
+    title(sprintf("%s: %d seeds", filename, pred));
+
+    fprintf("%s: %d seeds\n", filename, pred);
+end
+
+function [total, CHo, differenceMask] = countSeeds(I)
     I = im2double(I);
     I = rgb2gray(I);
     I = imgaussfilt(I); % gaussian filtering
