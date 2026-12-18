@@ -1,11 +1,3 @@
-%% Project 2 - ONE image: segmentation + IoU with its ground truth
-%  DIPA - Digital Image Processing and Analysis
-%  Press Run, choose the source image, then its ground truth
-%  (Cancel the second window if there is no GT: only the result is shown).
-%
-%  Parameters: bestParams.mat (made by project2_scratches.m) if it is in the
-%  current folder, otherwise the default ones (IoU 0.845 on Sc_300).
-
 clear all
 close all
 clc
