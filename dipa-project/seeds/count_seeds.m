@@ -1,14 +1,13 @@
 clear; close all; clc;
-
 % results = evaluateDataset(folder, 10);   % every 10th image, with overlays and error
-evaluateImage("./", "54.jpg");         % one image, no true count
+evaluateImage("./", "58.jpg");         % one image, no true count
 
 function results = evaluateDataset(folder, step)
     files = dir(fullfile(folder, "*.jpg"));
     [~, names] = fileparts(string({files.name}));
     [ids, order] = sort(str2double(names(:)));
     files = files(order);
-    % we keep every step-th image
+% we keep every step-th image
     files = files(1:step:end);
     ids   = ids(1:step:end);
     gt = readtable(fullfile(folder, "seeds.xlsx"), "VariableNamingRule", "preserve");
@@ -19,13 +18,13 @@ function results = evaluateDataset(folder, step)
     tiledlayout("flow", "TileSpacing", "compact", "Padding", "compact");
     for k = 1:numel(files)
         I = imread(fullfile(folder, files(k).name));
-        [pred(k), hullMask, notchMask] = countSeeds(I);
+        [pred(k), hullMask, seedMarks] = countSeeds(I);
         row = find(gt.image == ids(k), 1);
         if ~isempty(row)
             truth(k) = gt.truth(row);
         end
-        % green = hull, red = counted notch
-        L = uint8(hullMask) + uint8(notchMask);
+    % green = hull, red = one mark per seed inside a group             % changed: comment
+        L = uint8(hullMask) + uint8(seedMarks);
         nexttile;
         imshow(labeloverlay(I, L, "Colormap", [0 1 0; 1 0 0], "Transparency", 0.6));
         if pred(k) == truth(k)
@@ -33,62 +32,46 @@ function results = evaluateDataset(folder, step)
         else
             c = [0.8 0 0];
         end
-        title(sprintf("#%d: pred %d, true %d", ids(k), pred(k), truth(k)), "Color", c);
-    end
-    results = table(ids, truth, pred, pred - truth, ...
-        'VariableNames', ["image", "truth", "predicted", "error"]);
-    fprintf("Exact: %d/%d, MAE: %.2f\n", sum(pred == truth), numel(pred), ...
-        mean(abs(pred - truth), "omitnan"));
+    title(sprintf("#%d: pred %d, true %d", ids(k), pred(k), truth(k)), "Color", c);
+end
+results = table(ids, truth, pred, pred - truth, ...
+    'VariableNames', ["image", "truth", "predicted", "error"]);
+fprintf("Exact: %d/%d, MAE: %.2f\n", sum(pred == truth), numel(pred), ...
+    mean(abs(pred - truth), "omitnan"));
 end
 
 function pred = evaluateImage(folder, filename)
     I = imread(fullfile(folder, filename));
-    [pred, hullMask, notchMask] = countSeeds(I);
-
-    % green = hull, red = counted notch
-    L = uint8(hullMask) + uint8(notchMask);
+    [pred, hullMask, seedMarks] = countSeeds(I);
+% green = hull, red = one mark per seed inside a group                 % changed: comment
+    L = uint8(hullMask) + uint8(seedMarks);
     figure;
     imshow(labeloverlay(I, L, "Colormap", [0 1 0; 1 0 0], "Transparency", 0.6));
     title(sprintf("%s: %d seeds", filename, pred));
-
     fprintf("%s: %d seeds\n", filename, pred);
 end
 
-function [total, CHo, differenceMask] = countSeeds(I)
+function [total, CHo, seedMarks] = countSeeds(I)
     I = im2double(I);
-    I = rgb2gray(I);
-    I = imgaussfilt(I); % gaussian filtering
-
-    % thresholds
-    T  = 0.45;
-    BW = I < T;
-
-    se = strel("disk", 30);              % disk: no diagonal stair-steps
-    BW = imclose(BW, se);                % fill narrow dents and gaps
-    BW = imfill(BW, "holes");            % fill interior holes
-    BW = imopen(BW, se);
-
+    HSV = rgb2hsv(I);                     % saturation instead of gray (shadows are gray)
+    I = imgaussfilt(HSV(:,:,2));          % gaussian filtering on the saturation
+% thresholds
+    T  = graythresh(I);                   % Otsu instead of fixed 0.45
+    BW = I > T;                           % seeds are more saturated than the background
+    BW = imclose(BW, strel("disk", 5));   % small closing (disk 30 merged separate seeds)
+    BW = imfill(BW, "holes");             % fill interior holes
+    BW = imopen(BW, strel("disk", 30));   % disk: no diagonal stair-steps
     CHo = bwconvhull(BW, "objects");
-
-    % measure circularity
+% remove small objects
     AreaStats = regionprops(CHo, "Area");
     A = [AreaStats.Area];
-    minArea = 0.25 * median(A);
-    CHo = bwareaopen(CHo, round(minArea));
-
-    stats = regionprops(CHo, "Circularity");
-    C = [stats.Circularity];
-
-    thr = 0.831;                              % we'd tune this
-    nCircular    = sum(C >= thr);
-
-    % take difference between hull and original
-    originalObjects = bwareaopen(BW, 500);
-
-    differenceMask = CHo & ~originalObjects;
-    differenceMask = imopen(differenceMask, strel("disk", 3));      % erase thin slivers
-    differenceMask = bwareaopen(differenceMask, round(0.02 * median(A)));  % keep notch-sized pieces
-
-    [~, nNotches] = bwlabel(differenceMask);
-    total = nCircular + nNotches;
+    CHo = bwareaopen(CHo, round(0.25 * median(A)));
+    BW = BW & CHo;                        % changed: same small objects removed from BW
+% size of one seed
+    R = sqrt(median(A) / pi);             % changed: most objects are single seeds -> median = one seed
+% one seed = one maximum of the distance map (all objects)            % changed: no circularity test
+    DF = imgaussfilt(bwdist(~BW), max(1, 0.1 * R));                      % distance to the background
+    seedMarks = imregionalmax(DF) & DF > 0.5 * R;                        % centre of each seed
+    seedMarks = imdilate(seedMarks, strel("disk", round(0.5 * R))) & BW; % merge maxima of the same seed
+    [~, total] = bwlabel(seedMarks);
 end
