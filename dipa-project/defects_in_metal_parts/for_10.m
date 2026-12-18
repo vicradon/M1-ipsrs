@@ -10,7 +10,11 @@ if isequal(files, 0), return, end
 if ischar(files), files = {files}; end                                        % one image -> cell too
 gtDir = uigetdir(p, 'Choose the folder of the GROUND TRUTHS (Cancel if none)');
 outDir = fullfile(fileparts(fileparts(p)), 'results', 'picked_images_results');   % results folder                                              % results folder
-if ~exist(outDir, 'dir'), mkdir(outDir); end
+if exist(outDir, 'dir')
+    delete(fullfile(outDir, '*.*'));                                          % remove the files of the previous run
+else
+    mkdir(outDir);
+end
 %% parameters
 if exist('bestParams.csv', 'file')
     Tp = readtable('bestParams.csv');
@@ -109,14 +113,21 @@ for k = 1:numel(files)                                                        % 
     close(fig);
 end
 %% summary
-if any(~isnan(ious))
-    fprintf('\nMean IoU on %d images = %.4f\n', sum(~isnan(ious)), mean(ious(~isnan(ious))));
+scored = ~isnan(ious);                                                        % images that have a GT
+meanIoU = mean(ious(scored));
+medianIoU = median(ious(scored));
+if any(scored)
+    fprintf('\nOn %d images: mean IoU = %.4f, median IoU = %.4f\n', ...
+            sum(scored), meanIoU, medianIoU);
 end
-% IoU of every image in a csv file
-fid = fopen(fullfile(outDir, 'iou_results.csv'), 'w');
-fprintf(fid, 'Image;IoU\n');
-for k = 1:numel(files)
-    fprintf(fid, '%s;%.4f\n', files{k}, ious(k));
+% IoU of every image in an Excel file, then the mean and the median
+rows = [files(:), num2cell(round(ious, 4))];
+rows(~scored, 2) = {'no GT'};
+if any(scored)
+    rows = [rows; {'', ''; ...
+                   'Mean IoU',   round(meanIoU, 4); ...
+                   'Median IoU', round(medianIoU, 4)}];
 end
-fclose(fid);
-fprintf('Figures, masks and iou_results.csv saved in %s\n', outDir);
+xlsxFile = fullfile(outDir, 'iou_results.xlsx');
+writecell([{'Image', 'IoU'}; rows], xlsxFile, 'WriteMode', 'overwritesheet');  % R2020a+
+fprintf('Figures, masks and iou_results.xlsx saved in %s\n', outDir);
