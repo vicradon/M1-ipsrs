@@ -1,40 +1,30 @@
-%% Project 2 - SEVERAL images: segmentation + IoU with their ground truth
-%  DIPA - Digital Image Processing and Analysis
-%  Press Run, select ALL the source images (Ctrl+A or Ctrl+click), then the
-%  FOLDER of the ground truths (Cancel if there is no GT).
-%  Nothing is displayed: figures and masks are saved in a 'results' folder
-%  next to the source images, the IoU are printed in the Command Window.
-%
-%  Parameters: bestParams.mat (made by project2_scratches.m) if it is in the
-%  current folder, otherwise the default ones (IoU 0.845 on Sc_300).
-clear all
+%% Here we can pick individual images with or without ground truth and have their results saved to disk
+clear
 close all
 clc
+t = helpers;
 %% images
 [files, p] = uigetfile({'*.jpg;*.jpeg;*.png;*.bmp;*.tif', 'Images'}, ...
                        'Choose the SOURCE images', 'MultiSelect', 'on');      % several images
 if isequal(files, 0), return, end
 if ischar(files), files = {files}; end                                        % one image -> cell too
 gtDir = uigetdir(p, 'Choose the folder of the GROUND TRUTHS (Cancel if none)');
-outDir = fullfile(p, 'results');                                              % results folder
+outDir = fullfile(fileparts(fileparts(p)), 'results', 'picked_images_results');   % results folder                                              % results folder
 if ~exist(outDir, 'dir'), mkdir(outDir); end
 %% parameters
-if exist('bestParams.mat', 'file')
-    S = load('bestParams.mat', 'P');
-    P = S.P;
-    fprintf('Parameters from bestParams.mat:\n');
+if exist('bestParams.csv', 'file')
+    Tp = readtable('bestParams.csv');
+    P = table2struct(removevars(Tp, 'bestIoU'));
+    fprintf('Parameters from bestParams.csv:\n');
 else
-    P = struct('tophatRadius', 16, 'medianSize', 3, 'threshFactor', 0.7, ...
-               'closeLength', 5, 'closeAngle', 0, 'minArea', 100, 'dilateRadius', 0);
+    P = t.makeParams(t.defaultParams);
     fprintf('Default parameters:\n');
 end
 disp(P);
 ious = nan(numel(files), 1);                                                  % IoU of each image
 for k = 1:numel(files)                                                        % loop over the images
     f = files{k};
-    I = imread(fullfile(p, f));
-    if size(I,3) == 3, I = rgb2gray(I); end
-    if ~isa(I,'uint8'), I = im2uint8(I); end
+    I = t.readSource(fullfile(p, f));
     % ---- find the GT of this image: same name, otherwise same number
     hasGT = false;
     if ~isequal(gtDir, 0)
@@ -54,13 +44,7 @@ for k = 1:numel(files)                                                        % 
         hasGT = ~isempty(fg);
     end
     if hasGT
-        G = imread(fullfile(gtDir, fg));
-        if size(G,3) == 3, G = rgb2gray(G); end
-        if ~isa(G,'uint8'), G = im2uint8(G); end
-        GT = im2bw(G, 0.5);                                   % jpg GT -> clean binary mask
-        if ~isequal(size(GT), size(I))
-            GT = imresize(GT, size(I), 'nearest');
-        end
+        GT = t.readGT(fullfile(gtDir, fg), size(I));          % jpg GT -> clean binary mask
     end
     %% 1. top-hat: removes the uneven background (Lab 4)
     background = imopen(I, strel('disk', P.tophatRadius));
@@ -94,13 +78,7 @@ for k = 1:numel(files)                                                        % 
     BW = logical(BW);
     %% IoU = |result AND GT| / |result OR GT| (Lecture 7)
     if hasGT
-        inter = sum(BW(:) & GT(:));
-        union = sum(BW(:) | GT(:));
-        if union == 0
-            iou = 1;
-        else
-            iou = inter / union;
-        end
+        iou = t.iou(BW, GT);
         ious(k) = iou;
         fprintf('%s : IoU = %.4f\n', f, iou);
     else

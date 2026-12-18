@@ -1,4 +1,4 @@
-clear all
+clear
 close all
 clc
 
@@ -15,7 +15,7 @@ if hasGT
     G = imread(fullfile(pg, fg));
     if size(G,3) == 3, G = rgb2gray(G); end
     if ~isa(G,'uint8'), G = im2uint8(G); end
-    GT = im2bw(G, 0.5);                                   % jpg GT -> clean binary mask
+    GT = imbinarize(G, 0.5);                                   % jpg GT -> clean binary mask
     if ~isequal(size(GT), size(I))
         GT = imresize(GT, size(I), 'nearest');
     end
@@ -33,27 +33,27 @@ else
 end
 disp(P);
 
-%% 1. top-hat: removes the uneven background (Lab 4)
+%% 1. top-hat: removes the uneven background
 background = imopen(I, strel('disk', P.tophatRadius));
 T1 = imtophat(I, strel('disk', P.tophatRadius));          % = I - background
 
-%% 2. median filter: removes the noise (Lab 4)
+%% 2. median filter: removes the noise
 T = T1;
 if P.medianSize > 1
     T = medfilt2(T, [P.medianSize P.medianSize], 'symmetric');
 end
 
-%% 3. threshold = factor x Otsu (Lab 3)
+%% 3. threshold = factor x Otsu
 level = min(0.999, P.threshFactor * graythresh(T));
-BW0 = im2bw(T, level);
+BW0 = imbinarize(T, level);
 
-%% 4. closing with a line: joins the pieces of a scratch (Lab 4)
+%% 4. closing with a line: joins the pieces of a scratch
 BW1 = BW0;
 if P.closeLength > 1
     BW1 = imclose(BW1, strel('line', P.closeLength, P.closeAngle));
 end
 
-%% 5. area filter: removes the small noisy components (Lab 7)
+%% 5. area filter: removes the small noisy components
 BW = BW1;
 if P.minArea > 0
     [L, n] = bwlabel(BW, 8);
@@ -63,39 +63,52 @@ if P.minArea > 0
     end
 end
 
-%% 6. optional dilation (Lab 4)
+%% 6. further dilation
 if P.dilateRadius > 0
     BW = imdilate(BW, strel('disk', P.dilateRadius));
 end
 BW = logical(BW);
 
-%% IoU = |result AND GT| / |result OR GT| (Lecture 7)
+%% IoU = |result AND GT| / |result OR GT| 
 if hasGT
-    inter = sum(BW(:) & GT(:));
+    intersection = sum(BW(:) & GT(:));
     union = sum(BW(:) | GT(:));
     if union == 0
         iou = 1;
     else
-        iou = inter / union;
+        iou = intersection / union;
     end
     fprintf('%s : IoU = %.4f\n', f, iou);
 end
 
 %% display of every step
-figure('Name', f, 'Units', 'normalized', 'Position', [0.05 0.08 0.9 0.8]);
-subplot(2,5,1), imshow(I),          title('0. Source');
-subplot(2,5,2), imshow(background), title(sprintf('1a. Background (opening disk %d)', P.tophatRadius));
-subplot(2,5,3), imshow(T1, []),     title('1b. Top-hat = image - background');
-subplot(2,5,4), imshow(T, []),      title(sprintf('2. Median %dx%d', P.medianSize, P.medianSize));
-subplot(2,5,5), imhist(T); hold on
-yl = ylim; plot([level level] * 255, yl, 'r', 'LineWidth', 2); hold off
-title(sprintf('3a. Threshold %.2f x Otsu = %d', P.threshFactor, round(level * 255)));
-subplot(2,5,6), imshow(BW0),        title('3b. Thresholded');
-subplot(2,5,7), imshow(BW1),        title(sprintf('4. Closing (line %d px, %d deg)', P.closeLength, P.closeAngle));
-subplot(2,5,8), imshow(BW),         title(sprintf('5-6. Area >= %d px: RESULT', P.minArea));
+fig = figure('Name', f, 'Units', 'pixels', 'Position', [50 50 1920 860]);
+theme(fig, "light");                                       % dark text on a white background
+tiledlayout(fig, 2, 5, 'TileSpacing', 'compact', 'Padding', 'compact');
+
+nexttile, imshow(I),          title('0. Source');
+nexttile, imshow(background), title(sprintf('1a. Background (disk %d)', P.tophatRadius));
+nexttile, imshow(T1, []),     title('1b. Top-hat');
+nexttile, imshow(T, []),      title(sprintf('2. Median %dx%d', P.medianSize, P.medianSize));
+nexttile
+counts = imhist(T);                                        % counts only, no plot
+bar(0:255, counts, 1, 'EdgeColor', 'none'); hold on
+xline(level * 255, 'r', 'LineWidth', 2); hold off
+xlim([0 255]); axis square
+title(sprintf('3a. %.2f x Otsu = %d', P.threshFactor, round(level * 255)));
+
+nexttile, imshow(BW0),        title('3b. Thresholded');
+nexttile, imshow(BW1),        title(sprintf('4. Closing (line %d px, %d°)', P.closeLength, P.closeAngle));
+nexttile, imshow(BW),         title(sprintf('5-6. Area \\geq %d px', P.minArea));
 if hasGT
     TP = BW & GT;  FP = BW & ~GT;  FN = ~BW & GT;
     CMP = uint8(cat(3, 255*(TP|FP), 255*TP, 255*(TP|FN)));   % white ok, red false, blue missed
-    subplot(2,5,9),  imshow(GT),  title('Ground truth');
-    subplot(2,5,10), imshow(CMP), title(sprintf('IoU = %.3f (white ok, red false, blue missed)', iou));
+    nexttile, imshow(GT),  title('Ground truth');
+    nexttile, imshow(CMP), title(sprintf('IoU = %.3f', iou));
 end
+
+set(findall(fig, 'Type', 'axes'), 'FontSize', 14, 'Toolbar', []);
+[~, base] = fileparts(f);
+outDir = fullfile(pwd, 'results');
+if ~isfolder(outDir), mkdir(outDir); end
+exportgraphics(fig, fullfile(outDir, [base '_steps.png']), 'Resolution', 200);
