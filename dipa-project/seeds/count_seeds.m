@@ -1,11 +1,11 @@
 clear; close all; clc;
-
-folder = "./";
+%% 
+folder = "./test";
 
 % [resHull, scoreHull] = evaluateDataset(folder, @countSeedsHull,     "results/convex_hull_results.xlsx");
-% [resDist, scoreDist] = evaluateDataset(folder, @countSeedsDistanceTransform, "results/distance_transform_results.xlsx");
+% [resDist, scoreDist] = evaluateDataset(folder, @countSeedsDistanceTransform, "results/osinachi_test.xlsx");
 
-evaluateImage(folder, "58.jpg", @countSeedsDistanceTransform);   % single image evaluation
+evaluateImage(folder, "./70.bmp", @countSeedsDistanceTransform);   % single image evaluation
 
 function [total, CHo, differenceMask] = countSeedsHull(I)
     I = im2double(I);
